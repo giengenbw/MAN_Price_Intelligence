@@ -1,0 +1,134 @@
+# ========================================
+# Sensitive business data and generated files
+# ========================================
+/data/
+/outputs/
+/models/
+/logs/
+
+# Procurement documents and exports, wherever located
+*.pdf
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.tsv
+
+# Databases and SQLite sidecar files
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Backups and release archives
+*.zip
+*.7z
+*.tar
+*.tar.gz
+*.bak
+
+# Serialized models
+*.joblib
+*.pkl
+*.pickle
+*.onnx
+
+# Real-document regression metadata contains business identifiers
+/tests/real_expectations.json
+/tests/private/
+/tests/fixtures/private/
+
+# ========================================
+# Local configuration and secrets
+# ========================================
+.env
+.env.*
+!.env.example
+
+/config.yaml
+/config.yml
+/config.local.*
+/config.*.local.*
+
+# Keep sanitized example configuration
+!/config.example.yaml
+
+*.pem
+*.key
+*.pfx
+*.p12
+/secrets/
+/credentials/
+
+# ========================================
+# Python environments and caches
+# ========================================
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pytype/
+.tox/
+.nox/
+
+# Packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+
+# Test coverage
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+junit.xml
+
+# ========================================
+# Jupyter
+# ========================================
+.ipynb_checkpoints/
+.ipython/
+.jupyter/
+jupyter_runtime/
+*-checkpoint.ipynb
+Notebook_Executed*.ipynb
+*_executed.ipynb
+
+# Keep source notebooks, including:
+# MAN_Price_Intelligence.ipynb
+# Clear outputs and uploaded widget data before committing.
+
+# ========================================
+# Temporary files and operation locks
+# ========================================
+*.log
+*.tmp
+*.temp
+*.partial
+*.lock
+!requirements.lock
+!uv.lock
+!poetry.lock
+*~
+*.swp
+*.swo
+
+# ========================================
+# Editors and operating systems
+# ========================================
+.vscode/
+.idea/
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/

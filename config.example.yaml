@@ -1,0 +1,15 @@
+# Phase 1 capability declaration. Reserved training parameters are NOT active.
+phase: 1
+local_only: true
+external_api_enabled: false
+cloud_ocr_enabled: false
+ocr_enabled: false
+max_pdf_mb: 50
+max_pdf_pages: 300
+# Parser limits above are fixed in v0.1.0; this file is documentation, not a runtime loader.
+auto_train_enabled: false
+min_new_independent_cases: null
+min_days_between_training: null
+minimum_training_quality: null
+validation_policy: not_implemented_phase_3
+model_promotion_policy: disabled
