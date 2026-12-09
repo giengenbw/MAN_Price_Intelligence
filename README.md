@@ -1,6 +1,24 @@
-# MAN Chassis Price Intelligence
+<p align="center">
+  <img src="assets/logo.png" alt="MAN Chassis Price Intelligence" width="128" />
+</p>
 
-Local phase 1 (version 0.1.0) that stores facts parsed from native-text MAN chassis PDFs. It does not train or publish a price model.
+<h1 align="center">MAN Chassis Price Intelligence</h1>
+
+<p align="center">Local phase 1 (version 0.1.0) that stores facts parsed from native-text MAN chassis PDFs. It does not train or publish a price model.</p>
+
+<p align="center">
+  <a href="#readme-en"><img alt="English" src="https://img.shields.io/badge/English-EN-0F766E?style=for-the-badge" /></a>
+  <a href="#readme-de"><img alt="Deutsch" src="https://img.shields.io/badge/Deutsch-DE-0F766E?style=for-the-badge" /></a>
+  <a href="#readme-zh"><img alt="中文" src="https://img.shields.io/badge/%E4%B8%AD%E6%96%87-ZH-0F766E?style=for-the-badge" /></a>
+</p>
+
+<p align="center">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white" />
+  <img alt="version" src="https://img.shields.io/badge/version-0.1.0-0F172A?style=flat-square" />
+  <img alt="status" src="https://img.shields.io/badge/status-internal-B45309?style=flat-square" />
+</p>
+
+<a id="readme-en"></a>
 
 ## English
 
@@ -86,6 +104,8 @@ That command imports `tests/real_expectations.json` and the PDF paths inside it.
 - If a process is killed, `data/database/operation.lock` can remain. Remove it only after every related Python process has stopped.
 - There is no `LICENSE` file for this package. The taxi exercise notebook is a separate file with its own license header.
 
+<a id="readme-de"></a>
+
 ## Deutsch
 
 ### Überblick
@@ -169,6 +189,8 @@ Der Lauf importiert `tests/real_expectations.json` und die darin genannten PDF-P
 - Die Schemaversion steht in `schema_migrations`. Das Programm initialisiert Version 1 und liefert keine Migration von v1 auf v2.
 - Wird ein Prozess beendet, kann `data/database/operation.lock` liegen bleiben. Die Datei erst entfernen, wenn alle zugehörigen Python-Prozesse gestoppt sind.
 - Für dieses Paket gibt es keine `LICENSE`-Datei. Das Taxi-Notebook ist eine eigene Datei mit eigenem Lizenzkopf.
+
+<a id="readme-zh"></a>
 
 ## 中文
 
