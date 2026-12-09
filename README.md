@@ -1,147 +1,255 @@
-# MAN 底盘价格情报系统 · 阶段 1 v0.1.0
+# MAN Chassis Price Intelligence
 
-## 交付边界，先读这一节
-这是实际运行过的阶段 1 核心版本，不是全部四阶段的完成版。已交付源代码、Notebook、SQLite、真实文件解析、证据、差异、导出、测试和恢复演练。阶段 2 的正式可比检索/谈判 Brief、阶段 3 的机器学习训练发布、阶段 4 的情景和节省工作流尚未实现。预留表不是已实现功能。
+Local phase 1 (version 0.1.0) that stores facts parsed from native-text MAN chassis PDFs. It does not train or publish a price model.
 
-默认本地单用户。没有外部 API、云 OCR、大模型、后台服务、自动邮件、自动下单或采购承诺。当前文件均为原生文本 PDF。全部事实待业务审核，启发式质量评分不代表准确率。
+## English
 
-交付包含三份原始采购 PDF、数据库及原始解析全文，含商业敏感信息。请放在公司批准的本地目录，不上传公开代码仓库。未加密，不能据此宣称满足全部数据保护要求。外部草稿与内部数据分开，发送前仍须人工审核。
+### Overview
 
-## 1. 安装（Windows，本机尚未实测）
-推荐 Python 3.12 64 位。在解压后的 MAN_Price_Intelligence 目录打开 PowerShell：
+`man_price` is a single-user Python package. It reads local PDFs with PyMuPDF, keeps an append-only SQLite history, and can export or back up that history. `config.example.yaml` states phase 1, `local_only: true`, and `auto_train_enabled: false`. The file is a capability note. The application does not load it as a runtime configuration, so editing the training keys does not turn training on.
 
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-notebook.txt
-.\.venv\Scripts\python.exe -m pip install --no-deps -e .
-.\.venv\Scripts\python.exe -m jupyterlab
+`training_status()` returns `status: not_enabled`, `qualified_training_samples: 0`, and `champion: None`. Reserved tables for later phases are not a shipped model. There is no external API, cloud OCR, background service, mail sender, or purchasing commitment in this code.
+
+Amounts in the database are integer euro cents. Do not add every historical price row: `Database.effective()` is the business read path. Manual corrections are extra rows (old value, new value, reason, actor, UTC time). They do not overwrite the original parse.
+
+This checkout does not contain procurement PDFs, the SQLite database, or `outputs/`. `.gitignore` excludes `data/`, `outputs/`, `models/`, `logs/`, `*.pdf`, spreadsheets, database files, and `tests/real_expectations.json`.
+
+### What it does
+
+- `parse_pdf` (parser version `man-native-2026/0.1.0`) accepts a `.pdf` of at most 50 MB and 300 pages that starts with `%PDF-`. Encrypted files are rejected. The parser records page text, field evidence (page, raw text, bounding box, method), and configuration lines. It does not call the network and does not invent a missing amount. Scanned or mixed pages are marked for OCR; OCR itself is not implemented. Multiple vehicles or multiple explicit unit prices can block automatic vehicle-to-price mapping (`MULTI_VEHICLE_UNSUPPORTED`).
+- `System` creates `data/incoming`, `data/archive`, `data/quarantine`, `data/database`, `data/backups`, `outputs`, `models`, and `logs`. The database file is `data/database/man_price.sqlite3`, schema version 1. A second overlapping operation raises if `data/database/operation.lock` exists.
+- `update` scans `data/incoming`, or another directory passed as `--folder`. Only PDF files directly in that folder are read (`Path.iterdir`), not subfolders. The SHA-256 of the file is the identity. The same bytes are not inserted again. Originals stay in `incoming`. A copy is stored under `data/archive` named by the hash. A failed file is copied to `data/quarantine` with a JSON reason; the incoming file is left in place.
+- Review APIs on `System` / `Database`: `override`, `effective` (optional `as_of`), `reparse`, `link_project`, `evidence`, `render_evidence`. Reparse that disagrees with a retained override adds `OVERRIDE_CONFLICT` and keeps the manual value. `link_project` requires a reason and an actor and appends `case_link_events`. Same MAN family can be proposed as a revision candidate; a different family is not merged only because the vehicle type matches. The highest revision is not automatically the effective contract.
+- Comparison and export: `compare_documents` and `compare_versions`. `export_excel` writes the sheets Documents, Vehicles, Prices, Configurations, Configuration_Diff, Version_History, Equipment_Dictionary, Field_Evidence, Data_Quality, Manual_Review, Update_Log, and Model_Evaluation. Configuration_Diff in that export is limited to the earliest 20 documents. Excel amounts are shown in EUR; SQLite and JSON keep cents. `export_json_csv` and `report_html` write the other business exports. `german_draft` builds a German inquiry draft. JSON/CSV are not a full database backup. `parsed_document_*.json` can contain source text and is not an external report.
+- `backup` / `restore` use the SQLite backup API. The ZIP contains the database, `manifest.json`, and, if those files exist, `config.example.yaml`, `config.yaml`, and `requirements.txt`. With `include_pdfs=True` (the default) it also stores the archived PDFs. Restore checks ZIP member names, integrity, `PRAGMA user_version` 1, and source hashes, and rejects unexpected members.
+- The notebook `MAN_Price_Intelligence.ipynb` has 31 cells: 18 markdown and 13 code. Headings run from environment check through backup. Later headings (comparables, training, evaluation, scenarios) describe work that phase 1 does not enable. `src/man_price/ui.py` builds an ipywidgets workbench when that stack is installed: folder path, upload into `incoming`, update, override, reparse, compare, evidence image, German draft, export, backup, and restore.
+
+The CLI is `python -m man_price`. Commands are `init`, `update`, `status`, `export`, and `backup`. Optional flags are `--root` (default: current directory) and, for `update`, `--folder`.
+
+### Repository layout
+
+| Path | Role |
+| --- | --- |
+| `src/man_price/` | Package: parser, SQLite, service, compare, export, backup, widget UI, CLI. |
+| `MAN_Price_Intelligence.ipynb` | Main notebook. `notebooks/README.md` points here so a second copy is not maintained. |
+| `tests/test_phase1.py` | Pytest module. It reads `tests/real_expectations.json`, which is not in this checkout. |
+| `pyproject.toml` | Package `man-price-intelligence` 0.1.0, Python `>=3.11,<3.14`, dependencies PyMuPDF 1.26.7 and openpyxl 3.1.5. |
+| `requirements.txt` | Those two packages plus pytest 9.1.1. |
+| `requirements-notebook.txt` | `requirements.txt` plus pinned JupyterLab, notebook, ipywidgets, nbformat, nbclient, and ipykernel. |
+| `config.example.yaml` | Phase 1 declaration, not a loader. |
+| `CHANGELOG.md` | 0.1.0 notes, dated 2026-10-19 in that file. |
+| `MODEL_CARD_zh.md` | States that no price model is trained. |
+| `TEST_REPORT_zh.md` | Records a Linux pytest run; see Notes. |
+| `ml/cc/exercises/linear_regression_taxi.ipynb` | A Google Colab linear-regression exercise. It is not wired to `man_price`. The notebook contains its own Apache-2.0 header. |
+
+### Requirements
+
+- Python 3.11, 3.12, or 3.13 (`requires-python` in `pyproject.toml`). `TEST_REPORT_zh.md` names Python 3.12.15 on Linux for the recorded run.
+- Network access only if pip must download wheels. The parser does not upload PDFs.
+- For the notebook UI: the pins in `requirements-notebook.txt`, and a kernel from that environment. The recorded notebook run in `TEST_REPORT_zh.md` did not have ipywidgets, so it followed the path without widgets.
+
+Windows install commands in the previous README were explicitly not re-tested on that machine. The commands below are the same steps with a POSIX layout.
+
+### Quick start
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements-notebook.txt
+.venv/bin/python -m pip install --no-deps -e .
+.venv/bin/python -m man_price --root . init
+.venv/bin/python -m man_price --root . update
+.venv/bin/python -m man_price --root . status
 ```
 
-这些命令由你明确执行，不会由 Notebook 自动执行。安装会向所配置的软件包源下载依赖，但不上传 PDF。公司若要求离线安装，应由 IT 提供审核过的 wheel 包。
+Place PDFs in `data/incoming` before `update`. `--folder` selects another directory.
 
-仅使用命令行可安装 requirements.txt。核心直接依赖版本已固定；Notebook 依赖版本为建议安装组合，未在当前环境安装验证。不是带哈希的全量传递依赖锁文件。当前实测环境见 outputs/runtime_environment.json。
-
-## 2. 启动
-打开根目录 MAN_Price_Intelligence.ipynb，选择 Python 内核，Run All。主 Notebook 有 18 个业务章节，13 个可执行单元；未实现阶段明确显示未启用，不伪装为按钮功能。
-
-当前已用 Linux 干净 IPython 内核顺序执行 13 个单元，无单元错误。ipywidgets 不在测试环境，因此执行的是无控件降级路径。Windows、浏览器上传、按钮交互和上述完整依赖安装尚未验证。
-
-无界面备用入口：
-```powershell
-.\.venv\Scripts\python.exe -m man_price --root . init
-.\.venv\Scripts\python.exe -m man_price --root . update
-.\.venv\Scripts\python.exe -m man_price --root . status
-.\.venv\Scripts\python.exe -m man_price --root . export
-.\.venv\Scripts\python.exe -m man_price --root . backup
+```bash
+.venv/bin/python -m man_price --root . export
+.venv/bin/python -m man_price --root . backup
 ```
 
-## 3. 下次上传新 PDF
-1. 把文件放进 data/incoming，或在 Notebook 中批量上传。
-2. 文件夹框默认指向 incoming。点击“检查并更新”。也可填入另一个本地文件夹路径，只扫描当前层。
-3. 查看本次新增、重复、失败、复核数量。文件哈希相同不会重复入库，改名也不增加样本。
-4. 查看复核列表，核对证据页码、签署状态、项目、价格和商业条件。
-5. 点击导出，或用命令行 export。
-6. 点击备份，建议复制备份到公司批准的另一存储位置。
+On Windows the same modules are invoked with `py -3.12` and `.\.venv\Scripts\python.exe`. Open `MAN_Price_Intelligence.ipynb` in the environment above and run the cells in order if you want the notebook instead of the CLI.
 
-incoming 中原文件不删除；archive 使用 SHA-256 命名，保存原始字节。quarantine 是失败文件的副本及原因 JSON，原 incoming 文件保留。修复文件后重新导入；修复后哈希不同是新文件。解析器更新后对已有文档使用 reparse，不把同一文件当新车辆。
+`pytest` is listed as:
 
-Notebook 关闭后不会监控或训练。当前没有后台服务。程序重启保留全部数据库内容。
-
-## 4. 人工复核与修正
-工作台选择文档，输入英文字段名、新值 JSON、原因、操作者。
-- 字符串示例：`"已核实项目名称"`
-- 金额示例：`10990000`，单位欧分，不能填 109900.00 欧元。
-- 数量为正整数；内部采购订单号必须是 4500 开头的十位号码。
-- 不要仅凭 Bestellunterlagen 标题把 business_status 改成已成交。
-
-程序接口：
-```python
-system.db.override(document_id, 'project_name', '核实后的项目', '核对项目资料', 'James')
-fields, parsed, parse_run_id = system.db.effective(document_id)
-old_fields, _, _ = system.db.effective(document_id, as_of='2026-10-19T00:00:00+00:00')
-system.reparse(document_id)
+```bash
+.venv/bin/python -m pytest -q
 ```
 
-修正为追加记录，保存旧值、新值、原因、操作者和 UTC 时间。原始事实、证据、历史解析不覆盖。重新解析与人工值不同会新增 OVERRIDE_CONFLICT，人工值仍优先。effective() 是业务查询入口，prices 等底层表保留原始解析历史，不能直接把所有历史行相加。
+That command imports `tests/real_expectations.json` and the PDF paths inside it. Those files are absent from this git checkout, so pytest cannot collect the real-document tests until they are supplied locally and kept out of a public remote.
 
-本版字段复核不等于完整审批系统：没有问题关闭/签批工作流，配置字典的人工映射和套餐编辑界面尚未实现。不要通过 review_status 字符串假定已满足训练资格。
+### Notes
 
-## 5. 项目与版本
-MAN_document_number 和内部 4500 采购订单号分开。相同 MAN family 只提出同组候选，保留 revision 和审核状态；不同 family 不会仅因车型相同合并。
+- `TEST_REPORT_zh.md` records 40 passed tests on Linux, and a sequential run of the 13 code cells with zero cell errors. It also lists what was not run: Windows installation, browser widgets, OCR, multi-vehicle split, and anything in the unimplemented ML and savings phases. This README does not re-run that report.
+- Do not store live procurement files in a public remote. Exports can still contain commercial text. External drafts are separate from internal fields; the code does not send them.
+- Schema version is stored in `schema_migrations`. The current program initializes version 1 and does not ship a v1-to-v2 migration.
+- If a process is killed, `data/database/operation.lock` can remain. Remove it only after every related Python process has stopped.
+- There is no `LICENSE` file for this package. The taxi exercise notebook is a separate file with its own license header.
 
-```python
-system.link_project(document_id, case_id, '经内部项目资料核实', 'James')
-from man_price.compare import compare_documents, compare_versions
-comparison = compare_documents(system, document_a, document_b)
+## Deutsch
+
+### Überblick
+
+`man_price` ist ein Python-Paket für einen lokalen Benutzer. Es liest PDFs mit PyMuPDF, hält eine nur anhängende SQLite-Historie und kann diese Historie exportieren oder sichern. `config.example.yaml` nennt Phase 1, `local_only: true` und `auto_train_enabled: false`. Die Datei ist eine Fähigkeitsnotiz. Die Anwendung lädt sie nicht als Laufzeitkonfiguration; Trainingswerte dort schalten kein Training ein.
+
+`training_status()` liefert `status: not_enabled`, `qualified_training_samples: 0` und `champion: None`. Reservierte Tabellen späterer Phasen sind kein ausgeliefertes Modell. In diesem Code gibt es keine externe API, kein Cloud-OCR, keinen Hintergrunddienst, keinen Mailversand und keine Bestellzusage.
+
+Beträge in der Datenbank sind ganzzahlige Eurocent. Historische Preiszeilen nicht aufsummieren: `Database.effective()` ist der fachliche Lesezugriff. Manuelle Korrekturen sind zusätzliche Zeilen (alter Wert, neuer Wert, Grund, Person, UTC-Zeit). Sie überschreiben den ursprünglichen Parse nicht.
+
+Dieser Stand enthält keine Beschaffungs-PDFs, keine SQLite-Datenbank und kein `outputs/`. `.gitignore` schließt `data/`, `outputs/`, `models/`, `logs/`, `*.pdf`, Tabellen, Datenbankdateien und `tests/real_expectations.json` aus.
+
+### Funktionsumfang
+
+- `parse_pdf` (Parserversion `man-native-2026/0.1.0`) nimmt eine `.pdf` von höchstens 50 MB und 300 Seiten an, die mit `%PDF-` beginnt. Verschlüsselte Dateien werden abgelehnt. Der Parser speichert Seitentext, Feldbelege (Seite, Rohtext, Bounding Box, Methode) und Konfigurationszeilen. Er geht nicht ins Netz und erfindet keinen fehlenden Betrag. Gescannte oder gemischte Seiten werden für OCR markiert; OCR ist nicht implementiert. Mehrere Fahrzeuge oder mehrere ausgewiesene Einzelpreise können die automatische Zuordnung sperren (`MULTI_VEHICLE_UNSUPPORTED`).
+- `System` legt `data/incoming`, `data/archive`, `data/quarantine`, `data/database`, `data/backups`, `outputs`, `models` und `logs` an. Die Datenbankdatei ist `data/database/man_price.sqlite3`, Schemaversion 1. Eine zweite überlappende Operation bricht ab, wenn `data/database/operation.lock` existiert.
+- `update` liest `data/incoming` oder ein anderes Verzeichnis über `--folder`. Gelesen werden nur PDF-Dateien direkt in diesem Ordner (`Path.iterdir`), keine Unterordner. Die SHA-256-Summe ist die Identität. Dieselben Bytes werden nicht erneut eingefügt. Originale bleiben in `incoming`. Eine Kopie liegt unter `data/archive` mit dem Hash als Namen. Eine fehlgeschlagene Datei wird nach `data/quarantine` kopiert, mit JSON-Grund; die Datei in `incoming` bleibt liegen.
+- Prüfschnittstellen an `System` / `Database`: `override`, `effective` (optional `as_of`), `reparse`, `link_project`, `evidence`, `render_evidence`. Weicht ein erneuter Parse von einer behaltenen Korrektur ab, entsteht `OVERRIDE_CONFLICT`, der manuelle Wert bleibt. `link_project` verlangt Grund und Person und hängt `case_link_events` an. Dieselbe MAN-Familie kann als Revisionskandidat vorgeschlagen werden; eine andere Familie wird nicht allein wegen desselben Fahrzeugtyps zusammengeführt. Die höchste Revision ist nicht automatisch der gültige Vertrag.
+- Vergleich und Export: `compare_documents` und `compare_versions`. `export_excel` schreibt die Blätter Documents, Vehicles, Prices, Configurations, Configuration_Diff, Version_History, Equipment_Dictionary, Field_Evidence, Data_Quality, Manual_Review, Update_Log und Model_Evaluation. Configuration_Diff in diesem Export ist auf die frühesten 20 Dokumente begrenzt. Excel zeigt EUR; SQLite und JSON behalten Cent. `export_json_csv` und `report_html` schreiben die übrigen fachlichen Exporte. `german_draft` baut einen deutschen Anfragetext. JSON/CSV sind keine vollständige Datenbanksicherung. `parsed_document_*.json` kann Quelltext enthalten und ist kein externer Bericht.
+- `backup` / `restore` nutzen die SQLite-Backup-API. Das ZIP enthält die Datenbank, `manifest.json` und, falls vorhanden, `config.example.yaml`, `config.yaml` und `requirements.txt`. Mit `include_pdfs=True` (Vorgabe) auch die archivierten PDFs. Restore prüft Mitgliedsnamen, Integrität, `PRAGMA user_version` 1 und Quell-Hashes und lehnt unerwartete Einträge ab.
+- Das Notebook `MAN_Price_Intelligence.ipynb` hat 31 Zellen: 18 Markdown und 13 Code. Die Überschriften laufen von der Umgebungsprüfung bis zur Sicherung. Spätere Überschriften (Vergleichsfälle, Training, Bewertung, Szenarien) beschreiben Arbeit, die Phase 1 nicht einschaltet. `src/man_price/ui.py` baut eine ipywidgets-Oberfläche, wenn dieser Stack installiert ist: Ordner, Upload nach `incoming`, Update, Korrektur, Reparse, Vergleich, Belegbild, deutscher Entwurf, Export, Backup und Restore.
+
+Die Kommandozeile ist `python -m man_price`. Befehle: `init`, `update`, `status`, `export`, `backup`. Optional `--root` (Vorgabe: aktuelles Verzeichnis) und bei `update` `--folder`.
+
+### Repository-Aufbau
+
+| Pfad | Aufgabe |
+| --- | --- |
+| `src/man_price/` | Paket: Parser, SQLite, Dienst, Vergleich, Export, Backup, Widget-Oberfläche, CLI. |
+| `MAN_Price_Intelligence.ipynb` | Hauptnotebook. `notebooks/README.md` verweist hierher, damit keine zweite Kopie gepflegt wird. |
+| `tests/test_phase1.py` | Pytest-Modul. Es liest `tests/real_expectations.json`, die in diesem Stand fehlt. |
+| `pyproject.toml` | Paket `man-price-intelligence` 0.1.0, Python `>=3.11,<3.14`, Abhängigkeiten PyMuPDF 1.26.7 und openpyxl 3.1.5. |
+| `requirements.txt` | Diese beiden Pakete plus pytest 9.1.1. |
+| `requirements-notebook.txt` | `requirements.txt` plus festgeschriebene JupyterLab-, Notebook-, ipywidgets-, nbformat-, nbclient- und ipykernel-Versionen. |
+| `config.example.yaml` | Erklärung zu Phase 1, kein Lader. |
+| `CHANGELOG.md` | Notizen zu 0.1.0, in der Datei mit Datum 2026-10-19. |
+| `MODEL_CARD_zh.md` | Stellt fest, dass kein Preismodell trainiert ist. |
+| `TEST_REPORT_zh.md` | Protokolliert einen Pytest-Lauf unter Linux; siehe Hinweise. |
+| `ml/cc/exercises/linear_regression_taxi.ipynb` | Eine Google-Colab-Übung zur linearen Regression. Sie ist nicht mit `man_price` verbunden. Das Notebook trägt einen eigenen Apache-2.0-Kopf. |
+
+### Voraussetzungen
+
+- Python 3.11, 3.12 oder 3.13 (`requires-python` in `pyproject.toml`). `TEST_REPORT_zh.md` nennt für den protokollierten Lauf Python 3.12.15 unter Linux.
+- Netz nur, wenn pip Wheels laden muss. Der Parser lädt keine PDFs hoch.
+- Für die Notebook-Oberfläche: die Pins in `requirements-notebook.txt` und ein Kernel aus dieser Umgebung. Der in `TEST_REPORT_zh.md` beschriebene Notebook-Lauf hatte kein ipywidgets und ging deshalb den Weg ohne Widgets.
+
+Die Windows-Befehle der früheren README waren dort ausdrücklich nicht erneut auf dem Rechner geprüft. Unten stehen dieselben Schritte in POSIX-Form.
+
+### Schnellstart
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements-notebook.txt
+.venv/bin/python -m pip install --no-deps -e .
+.venv/bin/python -m man_price --root . init
+.venv/bin/python -m man_price --root . update
+.venv/bin/python -m man_price --root . status
 ```
 
-人工关联保存 case_link_events。可从事件恢复关联变化，但当前没有全库任意时点快照 UI。effective(as_of) 只实现字段/解析已知状态，不是完整双时态数据库。当前有效业务版本仍需人工确认，最高 revision 不自动等于有效合同。
+PDFs vor `update` nach `data/incoming` legen. `--folder` wählt ein anderes Verzeichnis.
 
-## 6. 证据
-```python
-records = system.evidence(document_id, 'net_unit_price_cents')
-image_path = system.render_evidence(records[0]['id'])
+```bash
+.venv/bin/python -m man_price --root . export
+.venv/bin/python -m man_price --root . backup
 ```
 
-每条证据保留原文件、哈希、物理页、可识别的印刷页、原文、坐标、方法、解析器版本和复核状态。工作台“查看证据”用证据 ID 显示局部区域。无法定位区域时显示整页。跨页描述保存 description_pages，但当前裁剪主要显示代码所在页，完整跨页证据展示待增强。
+Unter Windows dieselben Module mit `py -3.12` und `.\.venv\Scripts\python.exe`. `MAN_Price_Intelligence.ipynb` in dieser Umgebung öffnen und die Zellen der Reihe nach ausführen, wenn das Notebook statt der Kommandozeile genutzt werden soll.
 
-## 7. 解析范围和限制
-- 已验证：当前三份 2026 MAN 原生文本版式；金额、车型、MAN 编号、轴距、发动机描述、国家/技术/Technical Plus 载荷、净价/税额/含税价、数量、月份交期范围、付款和部分商业条款。
-- 广告附页排除，不把服务月费当车辆价格；页脚日期不作交期。
-- 未明确列出的金额保持缺失，不自动补零；报价没有明确净总价时不推导净总价。
-- 识别扫描/混合页并标记 OCR_REQUIRED，未实现实际 OCR。
-- 未知版式保留原文并进入复核，不保证自动字段可靠。
-- 多车型或不同明确单价可阻止自动车辆-价格映射，但多车辆/多项目自动拆分未实现。同车型多项目也不能保证全部识别，必须人工核查。
-- 不自动推断套餐父子、同义映射、特殊配置覆盖、法规合规或技术兼容性。
-- 通用配置冲突规则库尚未实现；当前只包含明确 AdBlue 容量差异提示及同代码描述变化。
-- 坐标边界针对当前 A4 MAN 版式，其他版式必须新增回归样本后扩展。
-- 非标准货币、折扣、运费分项、全部技术字段、发票/AB 等版式尚未实现专用提取。
+`pytest` ist vorgesehen als:
 
-## 8. 导出
-Excel 包含 Documents、Vehicles、Prices、Configurations、Configuration_Diff、Version_History、Equipment_Dictionary、Field_Evidence、Data_Quality、Manual_Review、Update_Log、Model_Evaluation。
-
-金额列以 EUR 显示，SQLite/JSON 保持整数欧分；冻结表头、筛选、来源页码和金额来源注释已提供。Configuration_Diff 自动批量对比仅限最早 20 份文件，避免无限两两组合；其他文档用 compare_documents 显式选择。差异表示“仅 A 列明”，不是“B 没有”。
-
-JSON/CSV 是业务数据导出，不是完整数据库备份。parsed_document_*.json 是内部原始解析证据，可能含原文件敏感全文，禁止作为对外报告。Excel/CSV 外部文本做公式注入防护；业务导出使用字段白名单，不导出银行/私人联系方式。不要把人工录入的敏感备注当作已自动脱敏。
-
-internal_report_zh.html 可浏览器打印；external_draft_de_*.txt 是独立对外草稿，不含内部目标价和模型判断。没有自动发送功能。
-
-## 9. 自动学习何时触发
-本版只实现持久数据和配置来源积累。新增合格解析立即可查、可对比。没有正式价格训练代码，auto_train_enabled 为 false；config.example.yaml 是能力声明和未来参数示例，不是运行时配置加载器。修改其中的训练参数不会启用模型。
-
-正式训练、验证、Champion/Challenger、回滚、预测区间、分布漂移和节省追踪均未实现。相关表为空。当前 3 份文件、3 个待核实项目组、0 个合格训练样本；没有伪造模型精度或节省。
-
-## 10. 备份与恢复
-```python
-from man_price.backup import backup, restore
-backup_file = backup(system, include_pdfs=True)
-previous_backup = restore(system, backup_file, actor='James')
+```bash
+.venv/bin/python -m pytest -q
 ```
 
-使用 SQLite backup API 保持数据库一致性。默认 ZIP 含数据库（包括人工修正/字典/审计）、配置文件及原始 PDF 清单和原始 PDF。include_pdfs=False 时不含 PDF，恢复目标必须已存在匹配哈希的原件，否则拒绝恢复。本版没有模型文件，未来模型备份需随阶段 3 扩展。
+Der Lauf importiert `tests/real_expectations.json` und die darin genannten PDF-Pfade. Diese Dateien fehlen in diesem Git-Stand. Die Tests an echten Dokumenten lassen sich erst sammeln, wenn die Dateien lokal liegen und nicht in ein öffentliches Remote gelangen.
 
-恢复先检查 ZIP 路径、数据库完整性、schema 和原件哈希，再自动备份当前状态，之后恢复数据库和原件。不删除其他业务 PDF。备份内配置文件用于留档，当前恢复不自动替换应用依赖或配置，避免执行未经审核的程序变更。只恢复本系统可信备份，不是任意 ZIP 导入工具。
+### Hinweise
 
-已在隔离测试目录完成备份恢复演练。备份不加密，磁盘故障、断电、恢复过程强杀尚未测试。
+- `TEST_REPORT_zh.md` verzeichnet 40 bestandene Tests unter Linux und einen sequenziellen Lauf der 13 Codezellen ohne Zellfehler. Nicht gelaufen sind laut Bericht Windows-Installation, Browser-Widgets, OCR, die Aufteilung mehrerer Fahrzeuge und alles aus den nicht gebauten ML- und Einsparungsphasen. Diese README wiederholt den Lauf nicht.
+- Lebende Beschaffungsdateien nicht in ein öffentliches Remote legen. Exporte können weiter kommerziellen Text enthalten. Externe Entwürfe sind von internen Feldern getrennt; der Code versendet sie nicht.
+- Die Schemaversion steht in `schema_migrations`. Das Programm initialisiert Version 1 und liefert keine Migration von v1 auf v2.
+- Wird ein Prozess beendet, kann `data/database/operation.lock` liegen bleiben. Die Datei erst entfernen, wenn alle zugehörigen Python-Prozesse gestoppt sind.
+- Für dieses Paket gibt es keine `LICENSE`-Datei. Das Taxi-Notebook ist eine eigene Datei mit eigenem Lizenzkopf.
 
-## 11. 中断、故障和升级
-- 普通文件失败：批次继续；查看 quarantine JSON。
-- 正常内核中断：当前文件事务回滚，已完成文件保留，重跑去重。
-- 强制结束进程：可能残留 data/database/operation.lock。先确认所有相关 Python/Jupyter 进程已停止，再手工移除该锁，重新启动。不要在另一个任务仍运行时删除锁。
-- 缺依赖：在同一虚拟环境安装 requirements；Notebook 内核也必须指向该环境。
-- 数据库锁：关闭其他实例，避免放在网络共享或同步盘中。
-- 不要用新版压缩包直接覆盖 data。升级前完整备份，保留 data/archive、data/database、outputs、models。
-- schema v1 初始化在 src/man_price/db.py。迁移历史在 schema_migrations；未来 schema 高于 1 时当前程序拒绝打开，不自动降级。尚无 v1 到 v2 迁移，不能宣称已验证跨版本升级。
+## 中文
 
-## 12. 测试
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q
+### 概述
+
+`man_price` 是单用户的 Python 包。它用 PyMuPDF 读取本地 PDF，把只追加的历史放在 SQLite 里，并可以导出或备份。`config.example.yaml` 写明阶段 1、`local_only: true` 和 `auto_train_enabled: false`。该文件是能力说明，程序不会把它当作运行时配置加载，因此修改其中的训练项不会启用训练。
+
+`training_status()` 返回 `status: not_enabled`、`qualified_training_samples: 0` 和 `champion: None`。为后续阶段预留的表不是已交付的模型。这段代码里没有外部 API、云 OCR、后台服务、邮件发送或采购承诺。
+
+数据库中的金额是整数欧分。不要把所有历史价格行相加：业务读取入口是 `Database.effective()`。人工修正是追加记录（旧值、新值、原因、操作者、UTC 时间），不覆盖原始解析。
+
+当前检出不含采购 PDF、SQLite 数据库或 `outputs/`。`.gitignore` 排除 `data/`、`outputs/`、`models/`、`logs/`、`*.pdf`、表格、数据库文件以及 `tests/real_expectations.json`。
+
+### 功能说明
+
+- `parse_pdf`（解析器版本 `man-native-2026/0.1.0`）接受以 `%PDF-` 开头、不超过 50 MB 且不超过 300 页的 `.pdf`。加密文件会被拒绝。解析器记录页面文本、字段证据（页码、原文、坐标框、方法）和配置行。它不访问网络，也不补造缺失金额。扫描页或混合页会被标成需要 OCR；OCR 本身没有实现。多辆车或多个明确单价可以阻止自动的车辆与价格对应（`MULTI_VEHICLE_UNSUPPORTED`）。
+- `System` 会创建 `data/incoming`、`data/archive`、`data/quarantine`、`data/database`、`data/backups`、`outputs`、`models` 和 `logs`。数据库文件为 `data/database/man_price.sqlite3`，架构版本 1。若 `data/database/operation.lock` 已存在，重叠的第二次操作会失败。
+- `update` 扫描 `data/incoming`，或用 `--folder` 指定的另一个目录。只读取该目录中直接存放的 PDF（`Path.iterdir`），不进入子目录。文件的 SHA-256 是身份。相同字节不会再次入库。原件留在 `incoming`。副本按哈希放在 `data/archive`。失败文件会复制到 `data/quarantine` 并附上 JSON 原因；`incoming` 中的原件保留。
+- `System` / `Database` 上的复核接口：`override`、`effective`（可选 `as_of`）、`reparse`、`link_project`、`evidence`、`render_evidence`。重新解析若与保留的人工值不一致，会增加 `OVERRIDE_CONFLICT`，人工值仍然优先。`link_project` 要求原因和操作者，并追加 `case_link_events`。同一 MAN family 可以成为修订候选；不同 family 不会仅因车型相同而合并。最高 revision 不会自动成为有效合同。
+- 比较与导出：`compare_documents` 和 `compare_versions`。`export_excel` 写出工作表 Documents、Vehicles、Prices、Configurations、Configuration_Diff、Version_History、Equipment_Dictionary、Field_Evidence、Data_Quality、Manual_Review、Update_Log 和 Model_Evaluation。该导出里的 Configuration_Diff 只覆盖最早的 20 份文档。Excel 以 EUR 显示金额；SQLite 和 JSON 保留欧分。`export_json_csv` 和 `report_html` 写出其余业务导出。`german_draft` 生成德语询问草稿。JSON/CSV 不是完整数据库备份。`parsed_document_*.json` 可能含原文，不是对外报告。
+- `backup` / `restore` 使用 SQLite backup API。ZIP 包含数据库、`manifest.json`，以及若存在则一并放入的 `config.example.yaml`、`config.yaml` 和 `requirements.txt`。`include_pdfs=True`（默认）时还包含归档 PDF。恢复会检查 ZIP 成员名、完整性、`PRAGMA user_version` 是否为 1 以及原件哈希，并拒绝意料之外的成员。
+- 笔记本 `MAN_Price_Intelligence.ipynb` 有 31 个单元：18 个 Markdown、13 个代码。标题从环境检查一直到备份。后面的标题（可比项目、训练、评估、情景）描述的是阶段 1 没有启用的工作。安装了相应组件时，`src/man_price/ui.py` 会做 ipywidgets 工作台：文件夹、上传到 `incoming`、更新、修正、重新解析、比较、证据图、德语草稿、导出、备份和恢复。
+
+命令行是 `python -m man_price`。子命令为 `init`、`update`、`status`、`export`、`backup`。可选 `--root`（默认当前目录）；`update` 还可以用 `--folder`。
+
+### 仓库结构
+
+| 路径 | 作用 |
+| --- | --- |
+| `src/man_price/` | 包：解析器、SQLite、服务、比较、导出、备份、控件界面、命令行。 |
+| `MAN_Price_Intelligence.ipynb` | 主笔记本。`notebooks/README.md` 指向这里，避免维护第二份副本。 |
+| `tests/test_phase1.py` | Pytest 模块。它读取本检出中不存在的 `tests/real_expectations.json`。 |
+| `pyproject.toml` | 包名 `man-price-intelligence` 0.1.0，Python `>=3.11,<3.14`，依赖 PyMuPDF 1.26.7 和 openpyxl 3.1.5。 |
+| `requirements.txt` | 上述两个包加上 pytest 9.1.1。 |
+| `requirements-notebook.txt` | `requirements.txt` 再加上固定版本的 JupyterLab、notebook、ipywidgets、nbformat、nbclient 和 ipykernel。 |
+| `config.example.yaml` | 阶段 1 声明，不是加载器。 |
+| `CHANGELOG.md` | 0.1.0 说明，文件中的日期为 2026-10-19。 |
+| `MODEL_CARD_zh.md` | 说明没有训练价格模型。 |
+| `TEST_REPORT_zh.md` | 记录了一次 Linux 上的 pytest；见说明。 |
+| `ml/cc/exercises/linear_regression_taxi.ipynb` | Google Colab 的线性回归练习，未接入 `man_price`。笔记本自带 Apache-2.0 许可头。 |
+
+### 环境要求
+
+- Python 3.11、3.12 或 3.13（`pyproject.toml` 的 `requires-python`）。`TEST_REPORT_zh.md` 记录的运行环境是 Linux 上的 Python 3.12.15。
+- 只有在 pip 需要下载 wheel 时才用到网络。解析器不会上传 PDF。
+- 笔记本界面需要 `requirements-notebook.txt` 中的版本，以及该环境中的内核。`TEST_REPORT_zh.md` 记录的笔记本运行没有 ipywidgets，因此走的是无控件路径。
+
+旧 README 中的 Windows 命令当时写明尚未在该机器上复测。下面给出等价的 POSIX 步骤。
+
+### 快速开始
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements-notebook.txt
+.venv/bin/python -m pip install --no-deps -e .
+.venv/bin/python -m man_price --root . init
+.venv/bin/python -m man_price --root . update
+.venv/bin/python -m man_price --root . status
 ```
 
-40 项测试实际通过，详见 TEST_REPORT_zh.md 和 outputs/pytest_results.xml。测试使用临时目录，故障注入/空白 PDF/元数据变更仅为测试夹具，不进入交付正式数据库。真实文件期望值单独存于 tests/real_expectations.json，不硬编码进解析器。关键金额和页码与提供文档文本交叉核对，但尚未获得业务人员完整标注验收。
+在 `update` 之前把 PDF 放进 `data/incoming`。`--folder` 用于选择其他目录。
 
-## 13. 下一批最有价值的文件
-同一项目的早期报价、修订版、已签订单、AB、最终发票；供应商正式单项增减价；不同年份/车型/发动机/轴距样本；内部 4500 订单与 Auftrag/PSP 对照。扫描件、多车辆和其他版式请作为明确标注的解析扩展样本。
+```bash
+.venv/bin/python -m man_price --root . export
+.venv/bin/python -m man_price --root . backup
+```
 
-## 14. 能支持什么
-支持原始事实查询、文件差异、证据定位、项目关联审核、配置语义变化提示和客观询问。不能支持官方配置价、供应商成本/利润、因果价格拆解、可靠目标价、实际节省、法律效力或法规合规结论。全部采购决定由人工负责。
+在 Windows 上用 `py -3.12` 和 `.\.venv\Scripts\python.exe` 调用同一模块。若使用笔记本而不是命令行，在上述环境中打开 `MAN_Price_Intelligence.ipynb` 并按顺序运行单元。
+
+测试命令为：
+
+```bash
+.venv/bin/python -m pytest -q
+```
+
+该命令会导入 `tests/real_expectations.json` 以及其中的 PDF 路径。这些文件不在本次 Git 检出中。只有在本地提供、并且不放进公开远程仓库时，真实文档测试才能被收集。
+
+### 说明
+
+- `TEST_REPORT_zh.md` 记录 Linux 上 40 项测试通过，以及 13 个代码单元顺序执行且没有单元错误。报告同时写明未执行的部分：Windows 安装、浏览器控件、OCR、多车辆拆分，以及尚未实现的机器学习与节省阶段。本 README 没有重跑该报告。
+- 不要把正在使用的采购文件放进公开远程仓库。导出仍可能含有商业文本。对外草稿与内部字段分开；代码不会发送它们。
+- 架构版本记在 `schema_migrations`。当前程序初始化版本 1，没有提供从 v1 到 v2 的迁移。
+- 进程被强制结束后，可能留下 `data/database/operation.lock`。只有在相关 Python 进程都已停止后才能删除它。
+- 本包没有 `LICENSE` 文件。出租车练习笔记本是另一份文件，自带许可头。
